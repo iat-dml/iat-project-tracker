@@ -1,0 +1,214 @@
+{
+  "name": "985b5ee9-fc0a-4cb7-b727-0b9b299609cd",
+  "id": "/providers/Microsoft.Flow/flows/985b5ee9-fc0a-4cb7-b727-0b9b299609cd",
+  "type": "Microsoft.Flow/flows",
+  "properties": {
+    "apiId": "/providers/Microsoft.PowerApps/apis/shared_logicflows",
+    "displayName": "IAT-project-tracker-update",
+    "definition": {
+      "metadata": {
+        "workflowEntityId": null,
+        "processAdvisorMetadata": null,
+        "flowChargedByPaygo": null,
+        "flowclientsuspensionreason": "None",
+        "flowclientsuspensiontime": null,
+        "flowclientsuspensionreasondetails": null,
+        "creator": {
+          "id": "dd254a71-3072-41fc-a4fe-df0d94827a13",
+          "type": "User",
+          "tenantId": "e20c8d66-a747-4b1e-a5da-06b53fde4fa0"
+        },
+        "provisioningMethod": "FromDefinition",
+        "failureAlertSubscription": true,
+        "clientLastModifiedTime": "2026-07-23T12:11:39.9876425Z",
+        "lastModifiedBy": "dd254a71-3072-41fc-a4fe-df0d94827a13",
+        "connectionKeySavedTimeKey": "2026-07-23T12:11:39.9876425Z",
+        "creationSource": "Portal",
+        "modifiedSources": "Portal"
+      },
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "undefined",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "frequency": "Day",
+            "interval": "1",
+            "startTime": "2026-07-22T00:00:00.000Z"
+          },
+          "evaluatedRecurrence": {
+            "frequency": "Day",
+            "interval": "1",
+            "startTime": "2026-07-22T00:00:00.000Z"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "Get_items:_Source": {
+          "runAfter": {},
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "dataset": "https://zalf365.sharepoint.com/sites/fis",
+              "table": "f2d8fbe1-dc9f-462d-bd40-bc1f46fdaadb",
+              "$filter": "dbDateModified ge '@{formatDateTime(addDays(utcNow(),-2),'yyyy-MM-dd')}'"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "runtimeConfiguration": {
+            "paginationPolicy": {
+              "minimumItemCount": 5000
+            }
+          }
+        },
+        "Filter_array": {
+          "runAfter": {
+            "Get_items:_Source": [
+              "Succeeded"
+            ]
+          },
+          "type": "Query",
+          "inputs": {
+            "from": "@outputs('Get_items:_Source')?['body/value']",
+            "where": "@contains(coalesce(item()?['Foerdernummer'], ''),'IAT')"
+          }
+        },
+        "Get_items:_Destination": {
+          "runAfter": {
+            "Filter_array": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
+              "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "runtimeConfiguration": {
+            "paginationPolicy": {
+              "minimumItemCount": 5000
+            }
+          }
+        },
+        "For_each_source": {
+          "foreach": "@body('Filter_array')",
+          "actions": {
+            "Match": {
+              "type": "Query",
+              "inputs": {
+                "from": "@outputs('Get_items:_Destination')?['body/value']",
+                "where": "@equals(item()?['ProjektId'], items('For_each_source')?['ProjektId'])"
+              }
+            },
+            "Condition": {
+              "actions": {
+                "Update_item": {
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "parameters": {
+                      "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
+                      "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416",
+                      "id": "@first(body('Match'))?['ID']\n\n\n",
+                      "item/ProjektId": "@items('For_each_source')?['ProjektId']",
+                      "item/Projektnummer": "@items('For_each_source')?['Projektnummer']",
+                      "item/TitelEnglisch": "@items('For_each_source')?['TitelEnglisch']",
+                      "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']"
+                    },
+                    "host": {
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "PatchItem"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              },
+              "runAfter": {
+                "Match": [
+                  "Succeeded"
+                ]
+              },
+              "else": {
+                "actions": {
+                  "Create_item": {
+                    "type": "OpenApiConnection",
+                    "inputs": {
+                      "parameters": {
+                        "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
+                        "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416",
+                        "item/Title": "@items('For_each_source')?['Projektnummer']",
+                        "item/ProjektId": "@items('For_each_source')?['ProjektId']",
+                        "item/Projektnummer": "@items('For_each_source')?['Projektnummer']",
+                        "item/TitelEnglisch": "@items('For_each_source')?['TitelEnglisch']",
+                        "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']"
+                      },
+                      "host": {
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                        "connectionName": "shared_sharepointonline",
+                        "operationId": "PostItem"
+                      },
+                      "authentication": "@parameters('$authentication')"
+                    }
+                  }
+                }
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@greater(length(body('Match')), 0)",
+                      true
+                    ]
+                  }
+                ]
+              },
+              "type": "If"
+            }
+          },
+          "runAfter": {
+            "Get_items:_Destination": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        }
+      },
+      "description": "A recurring automation to data of research projects from the ZALF-FIS Microsoft List (the source: A published version of PAP) and update IAT internal Microsoft Lists (Destination) for various project tracking needs."
+    },
+    "connectionReferences": {
+      "shared_sharepointonline": {
+        "connectionName": "7d167ed275f94bdbbe7453896b650c18",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+        "tier": "NotSpecified",
+        "apiName": "sharepointonline",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      }
+    },
+    "flowFailureAlertSubscribed": false,
+    "isManaged": false
+  }
+}

@@ -1,0 +1,212 @@
+# Power Automate: sync IAT projects into your department list
+
+A scheduled cloud flow that copies your department's projects out of the organisation-wide **ZALF Forschungsprojekte** list into your own department list, so you can add extra columns of your own. It uses **only the SharePoint connector**, so it runs on the standard (M365-seeded) Power Automate tier — no Premium licence required.
+
+Design chosen: **selective mirror** — the flow copies the unique key plus a curated subset of source columns; your own extra columns live in the same list and are never touched by the sync.
+
+------------------------------------------------------------------------
+
+## 0. Before you start
+
+- Your **destination list** exists in your department's SharePoint site.
+- The flow's owner/connection has **read** on the source list and **contribute** on the destination list. (You can already see the published source list, so read is almost certainly in place.)
+- You've decided nothing else yet — the two open decisions (unique key, and the eventual dedicated IAT column) are both handled below as one-line switches.
+
+------------------------------------------------------------------------
+
+## 1. Configuration — the only values you edit
+
+Keep these straight and the rest of the guide falls into place.
+
+| Setting | Value | Notes |
+|------------------------|------------------------|------------------------|
+| Source list | `ZALFForschungsprojekte` | maintained by the other team |
+| Destination list | *(your list name)* | on your department site |
+| **KEY column** | `ProjektId` *(recommended)* **or** `Projektnummer` | see §5 to switch |
+| KEY type | Number *(ProjektId)* / Text *(Projektnummer)* | changes filter quoting |
+| Department filter | `FoerderKennz` **contains** `IAT` | today's rule; see §6 for the future clean version |
+| Incremental column | `dbDateModified` | DateOnly — day-level granularity |
+
+**Recommendation:** use `ProjektId` as the key. It's a numeric database id, so it's stable and won't change if a project number is ever reformatted.
+
+------------------------------------------------------------------------
+
+## 2. Destination list — columns to create
+
+Create these to match the subset you're copying (add/remove to taste — this is the "in between" subset, not a full mirror). Match the **types** exactly.
+
+| Destination column | Type                | Source column                 |
+|--------------------|---------------------|-------------------------------|
+| ProjektId          | Number              | `ProjektId`                   |
+| Projektnummer      | Single line text    | `Projektnummer`               |
+| TitelDeutsch       | Multiple lines text | `TitelDeutsch`                |
+| TitelEnglisch      | Multiple lines text | `TitelEnglisch`               |
+| DatumStart         | Date only           | `DatumStart`                  |
+| DatumEnde          | Date only           | `DatumEnde`                   |
+| Leiter             | Multiple lines text | `Leiter`                      |
+| Foederer           | Multiple lines text | `Foederer`                    |
+| Foerdernummer      | Single line text    | `Foerdernummer`               |
+| FoerderKennz       | Single line text    | `FoerderKennz`                |
+| Gesamtvolumen      | Currency            | `Gesamtvolumen`               |
+| PBKuerzel          | Single line text    | `PBKuerzel`                   |
+| AGKuerzel          | Single line text    | `AGKuerzel`                   |
+| ProjektURL         | Hyperlink           | `ProjektURL`                  |
+| dbDateModified     | Date only           | `dbDateModified`              |
+| *(your extras)*    | anything            | — (never written by the flow) |
+
+**Title column:** every SharePoint list has a required `Title`. Either map a value into it (see §4) or make it optional in list settings, otherwise *Create item* will fail.
+
+------------------------------------------------------------------------
+
+## 3. Build the flow
+
+### Step 1 — Trigger: Recurrence
+
+Add **Recurrence**. Set e.g. daily at 02:00. (Nightly matches the day-level resolution of `dbDateModified`.)
+
+### Step 2 — Get items (SOURCE)
+
+Action: **SharePoint → Get items**. Site = source site, List = `ZALFForschungsprojekte`.
+
+**Filter Query** — use the server-side filter SharePoint is reliable at, then narrow to IAT in the next step:
+
+```         
+dbDateModified ge '@{formatDateTime(addDays(utcNow(),-2),'yyyy-MM-dd')}'
+```
+
+> This pulls only projects changed in roughly the last two days. **First run only:** temporarily clear the Filter Query (or widen the days) to back-fill all existing IAT projects, then put it back.
+
+In the action's **Settings**, turn **Pagination ON** and set Threshold to e.g. 5000, so large result sets aren't silently truncated.
+
+*(If you'd rather scan the whole list every night instead of incrementally, leave the Filter Query blank and rely on the IAT filter in Step 3. Fine if the list isn't huge; heavier otherwise.)*
+
+### Step 3 — Filter array: keep only IAT projects
+
+Action: **Filter array**. From = `value` (output of Step 2). Switch the condition to **advanced mode** and enter:
+
+```         
+@contains(coalesce(item()?['FoerderKennz'], ''), 'IAT')
+```
+
+The `coalesce(...,'')` guards against rows where Förderkennzeichen is empty.
+
+> **Why client-side?** SharePoint's server-side `substringof('IAT', FoerderKennz)` substring filter is inconsistent across tenants. If you'd like to try it, put it in Step 2's Filter Query and skip this step — but test it returns results before relying on it. The Filter array above always works.
+
+### Step 4 — Get items (DESTINATION), once
+
+Action: **SharePoint → Get items** on your destination list. No filter needed (your list is small). Pagination ON as above. This snapshot lets you match in memory instead of calling SharePoint inside the loop.
+
+### Step 5 — Apply to each (over the IAT projects)
+
+Add **Apply to each**, input = **Body** of the Filter array (Step 3). Rename it `For_each_source` for readable expressions below.
+
+Inside it:
+
+**5a — Filter array: find the matching destination item** From = `value` of Step 4 (destination items). Advanced condition (**ProjektId key** shown; Projektnummer variant in §5):
+
+```         
+@equals(item()?['ProjektId'], items('For_each_source')?['ProjektId'])
+```
+
+Rename this action `Match`.
+
+**5b — Condition: does a match exist?** Expression: `@greater(length(body('Match')), 0)` is true / equals `true`.
+
+- **If yes → Update item** Site/List = destination. **Id** = `@{first(body('Match'))?['ID']}`. Map the subset fields (see §4). *Only the fields you map are written — your extra columns are left untouched.*
+
+- **If no → Create item** Site/List = destination. Map the same subset fields (see §4).
+
+That's the core sync. Steps 6 is optional.
+
+### Step 6 (optional) — handle projects that leave IAT
+
+If a project stops being an IAT project (or is deleted from the source), the steps above won't remove its row. To reconcile, after the loop:
+
+1.  Build the current key set: **Select** over Step 3 output, mapping each to `item()?['ProjektId']`.
+2.  **Filter array** over the destination snapshot (Step 4) where the key is **not** in that set.
+3.  For each result, **either delete it or set a "NichtMehrIAT" flag**.
+
+> **Prefer flagging over deleting.** Deleting a row destroys any extra data you added to it. A boolean/flag column lets you review before removing anything.
+
+------------------------------------------------------------------------
+
+## 4. Field mapping (Create item / Update item)
+
+Map these from the current `For_each_source` item. Most are direct; three need care.
+
+| Destination field | Value / expression |
+|------------------------------------|------------------------------------------------------------------------------|
+| Title | `@{items('For_each_source')?['Projektnummer']}` *(satisfies required Title)* |
+| ProjektId | `@{items('For_each_source')?['ProjektId']}` |
+| Projektnummer | `@{items('For_each_source')?['Projektnummer']}` |
+| TitelDeutsch | `@{items('For_each_source')?['TitelDeutsch']}` |
+| TitelEnglisch | `@{items('For_each_source')?['TitelEnglisch']}` |
+| DatumStart | `@{items('For_each_source')?['DatumStart']}` |
+| DatumEnde | `@{items('For_each_source')?['DatumEnde']}` |
+| Leiter | `@{items('For_each_source')?['Leiter']}` |
+| Foederer | `@{items('For_each_source')?['Foederer']}` |
+| Foerdernummer | `@{items('For_each_source')?['Foerdernummer']}` |
+| FoerderKennz | `@{items('For_each_source')?['FoerderKennz']}` |
+| Gesamtvolumen | `@{items('For_each_source')?['Gesamtvolumen']}` |
+| PBKuerzel | `@{items('For_each_source')?['PBKuerzel']}` |
+| AGKuerzel | `@{items('For_each_source')?['AGKuerzel']}` |
+| dbDateModified | `@{items('For_each_source')?['dbDateModified']}` |
+
+**Special cases:**
+
+- **ProjektURL (Hyperlink)** — the field has two boxes:
+  - Url: `@{items('For_each_source')?['ProjektURL']?['Url']}`
+  - Description: `@{items('For_each_source')?['ProjektURL']?['Description']}`
+- **Dates** — if a date is ever rejected, wrap it: `@{formatDateTime(items('For_each_source')?['DatumStart'],'yyyy-MM-dd')}`
+- **Gesamtvolumen (Currency)** — passes as a number; no special handling.
+
+> In **Update item**, map the *same* subset. Do **not** add your extra columns to the mapping — leaving them out is exactly what preserves them.
+
+------------------------------------------------------------------------
+
+## 5. Switching the unique key
+
+Everything key-related is in two places. To use **Projektnummer** (Text) instead of **ProjektId** (Number):
+
+- **Match step (5a):** `@equals(item()?['Projektnummer'], items('For_each_source')?['Projektnummer'])`
+- If you ever filter the destination server-side by key, remember:
+  - Number: `ProjektId eq 12345` (no quotes)
+  - Text: `Projektnummer eq '12345'` (quotes)
+
+Nothing else changes.
+
+------------------------------------------------------------------------
+
+## 6. When the dedicated IAT column is added
+
+Once the source list has a proper IAT indicator (e.g. a Yes/No column `IstIAT` or a text `IATKennung`), retire the substring workaround:
+
+- **Delete Step 3** (the IAT Filter array).
+- In **Step 2's Filter Query**, filter server-side instead:
+  - Yes/No column: `IstIAT eq 1`
+  - Text/choice: `IATKennung eq 'IAT'`
+  - Combine with the incremental filter: `IstIAT eq 1 and dbDateModified ge '…'`
+- Ask the source-list team to **index** that column so the filter stays fast above 5000 items.
+
+This is faster and fully reliable — the current client-side match only exists because Förderkennzeichen is a free-text field.
+
+------------------------------------------------------------------------
+
+## 7. Gotchas & limits
+
+- **5000-item view threshold.** If the source list exceeds 5000 items, a server-side filter on a non-indexed column throws a threshold error. The incremental `dbDateModified` filter keeps result sets small; for the full-scan variant, ask the source team to index the columns you filter on.
+- **Don't call Get items inside the loop.** Matching against the destination *snapshot* (Steps 4 + 5a) keeps action counts low. A per-row Get items burns through the daily action allowance quickly.
+- **`dbDateModified` is day-level** (DateOnly). Incremental sync is reliable nightly; it can't distinguish changes within the same day, hence the -2 day overlap window.
+- **Extras are safe by construction.** Update item only writes the fields you map. As long as your added columns aren't in the mapping, the sync never overwrites them.
+- **Concurrency.** Leave the Apply-to-each concurrency at default (off) if you add the removal step (§6), to avoid races between create and delete.
+- **Null URLs / notes.** Empty source values copy as empty — no special handling needed beyond the `coalesce` already used in the IAT test.
+
+------------------------------------------------------------------------
+
+## 8. Test checklist
+
+1.  Run once with the Step 2 filter cleared → confirm all current IAT projects appear in your list (back-fill).
+2.  Restore the incremental filter. Edit one IAT project in the source; run → confirm the matching row updates and nothing duplicates.
+3.  Add a value to one of *your extra columns*; run again → confirm it survives the sync untouched.
+4.  Add a brand-new IAT project in the source; run → confirm one new row is created.
+5.  (If using §6 removal) flip a project out of IAT; run → confirm it's flagged, not silently deleted.
