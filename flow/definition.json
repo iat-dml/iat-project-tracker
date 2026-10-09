@@ -1,10 +1,10 @@
 {
-  "name": "985b5ee9-fc0a-4cb7-b727-0b9b299609cd",
-  "id": "/providers/Microsoft.Flow/flows/985b5ee9-fc0a-4cb7-b727-0b9b299609cd",
+  "name": "664897d3-d754-4118-95bb-6968775a5902",
+  "id": "/providers/Microsoft.Flow/flows/664897d3-d754-4118-95bb-6968775a5902",
   "type": "Microsoft.Flow/flows",
   "properties": {
     "apiId": "/providers/Microsoft.PowerApps/apis/shared_logicflows",
-    "displayName": "IAT-project-tracker-update",
+    "displayName": "IAT-Core PAP Project fetch",
     "definition": {
       "metadata": {
         "workflowEntityId": null,
@@ -20,10 +20,10 @@
         },
         "provisioningMethod": "FromDefinition",
         "failureAlertSubscription": true,
-        "clientLastModifiedTime": "2026-07-23T12:11:39.9876425Z",
+        "clientLastModifiedTime": "2026-10-09T09:41:13.7463535Z",
         "lastModifiedBy": "dd254a71-3072-41fc-a4fe-df0d94827a13",
-        "connectionKeySavedTimeKey": "2026-07-23T12:11:39.9876425Z",
-        "creationSource": "Portal",
+        "connectionKeySavedTimeKey": "2026-10-09T09:41:13.7463535Z",
+        "creationSource": null,
         "modifiedSources": "Portal"
       },
       "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
@@ -61,7 +61,7 @@
             "parameters": {
               "dataset": "https://zalf365.sharepoint.com/sites/fis",
               "table": "f2d8fbe1-dc9f-462d-bd40-bc1f46fdaadb",
-              "$filter": "dbDateModified ge '@{formatDateTime(addDays(utcNow(),-2),'yyyy-MM-dd')}'"
+              "$filter": "dbDateModified ge '@{formatDateTime(addDays(utcNow(),-2),'yyyy-MM-dd')}'\n"
             },
             "host": {
               "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
@@ -98,7 +98,7 @@
           "inputs": {
             "parameters": {
               "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
-              "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416"
+              "table": "afa644c6-0051-4311-9fbf-df1f7b583257"
             },
             "host": {
               "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
@@ -130,12 +130,24 @@
                   "inputs": {
                     "parameters": {
                       "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
-                      "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416",
-                      "id": "@first(body('Match'))?['ID']\n\n\n",
+                      "table": "afa644c6-0051-4311-9fbf-df1f7b583257",
+                      "id": "@first(body('Match'))?['ID']",
+                      "item/Title": "@first(body('Match'))?['Title']",
+                      "item/Source/Value": "PAP",
                       "item/ProjektId": "@items('For_each_source')?['ProjektId']",
                       "item/Projektnummer": "@items('For_each_source')?['Projektnummer']",
+                      "item/TitelDeutsch": "@items('For_each_source')?['TitelDeutsch']",
                       "item/TitelEnglisch": "@items('For_each_source')?['TitelEnglisch']",
-                      "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']"
+                      "item/DatumStart": "@items('For_each_source')?['DatumStart']",
+                      "item/DatumEnde": "@items('For_each_source')?['DatumEnde']",
+                      "item/Leiter": "@items('For_each_source')?['Leiter']",
+                      "item/Foerderer": "@items('For_each_source')?['Foederer']",
+                      "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']",
+                      "item/FoerderKennz": "@items('For_each_source')?['FoerderKennz']",
+                      "item/PBKuerzel": "@items('For_each_source')?['PBKuerzel']",
+                      "item/AGKuerzel": "@items('For_each_source')?['AGKuerzel']",
+                      "item/ProjektURL": "@if(empty(items('For_each_source')?['ProjektURL']), null, items('For_each_source')?['ProjektURL'])",
+                      "item/dbDateModified": "@items('For_each_source')?['dbDateModified']"
                     },
                     "host": {
                       "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
@@ -158,12 +170,24 @@
                     "inputs": {
                       "parameters": {
                         "dataset": "https://zalf365.sharepoint.com/teams/IAT-DML",
-                        "table": "e19618a1-e73a-4a90-ba3e-c98b265b3416",
-                        "item/Title": "@items('For_each_source')?['Projektnummer']",
+                        "table": "afa644c6-0051-4311-9fbf-df1f7b583257",
+                        "item/Title": "@take(coalesce(items('For_each_source')?['TitelEnglisch'], items('For_each_source')?['TitelDeutsch'], items('For_each_source')?['Projektnummer']), 255)",
+                        "item/ProjectKind/Value": "IAT research project / IAT-Forschungsprojekt",
+                        "item/Source/Value": "PAP",
                         "item/ProjektId": "@items('For_each_source')?['ProjektId']",
                         "item/Projektnummer": "@items('For_each_source')?['Projektnummer']",
+                        "item/TitelDeutsch": "@items('For_each_source')?['TitelDeutsch']",
                         "item/TitelEnglisch": "@items('For_each_source')?['TitelEnglisch']",
-                        "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']"
+                        "item/DatumStart": "@items('For_each_source')?['DatumStart']",
+                        "item/DatumEnde": "@items('For_each_source')?['DatumEnde']",
+                        "item/Leiter": "@items('For_each_source')?['Leiter']",
+                        "item/Foerderer": "@items('For_each_source')?['Foederer']",
+                        "item/Foerdernummer": "@items('For_each_source')?['Foerdernummer']",
+                        "item/FoerderKennz": "@items('For_each_source')?['FoerderKennz']",
+                        "item/PBKuerzel": "@items('For_each_source')?['PBKuerzel']",
+                        "item/AGKuerzel": "@items('For_each_source')?['AGKuerzel']",
+                        "item/ProjektURL": "@if(empty(items('For_each_source')?['ProjektURL']), null, items('For_each_source')?['ProjektURL'])",
+                        "item/dbDateModified": "@items('For_each_source')?['dbDateModified']"
                       },
                       "host": {
                         "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
