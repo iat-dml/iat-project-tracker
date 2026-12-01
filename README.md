@@ -8,6 +8,35 @@ The flow copies a curated subset of columns for the team's projects into the tea
 list, so teams can add their own extra columns for monitoring and evaluation without
 those columns ever being overwritten by the sync.
 
+> **Now:** this flow fills the IAT MIS **Projects** register
+> ([repoint-project-tracker.md](https://github.com/iat-dml/iat-mis/blob/main/docs/runbooks/repoint-project-tracker.md)).
+> A team that wants its own project list with extra columns should take a **Team copy** of
+> the MIS register, not a copy of the FIS list. That way it also gets the projects held only
+> in the MIS. See ADR-0002 and
+> [set-up-a-team-copy.md](https://github.com/iat-dml/iat-mis/blob/main/docs/runbooks/set-up-a-team-copy.md)
+> in iat-mis.
+
+## The two flows in Power Automate
+
+There are two copies of the flow, one per site. Both read the FIS list *ZALF Forschungsprojekte*
+and write into the MIS **Projects** register (`Lists/MisProjects`). Don't repoint one at the
+other's site: each one only works with the site it was set up for.
+
+| Flow name in Power Automate | Site | Purpose | In this repo |
+|---|---|---|---|
+| **IAT-project-tracker-update** | IAT-DML, `https://zalf365.sharepoint.com/teams/IAT-DML` | Dev: try out schema and flow changes here first | [flow/definition.json](flow/definition.json) |
+| **IAT-Core PAP Project fetch** | IAT-core, `https://zalf365.sharepoint.com/teams/IAT-core` | Live MIS | not yet committed |
+
+All three SharePoint actions after the source must point at the same site: *Get items: Destination*,
+*Update item* and *Create item*. If *Get items: Destination* reads one site while *Update item*
+writes to another, the flow updates whichever entry happens to have the same item ID, which is the
+wrong project.
+
+The Flow checker warns that *Get items: Destination* has no filter query. Ignore that warning:
+the flow must read the whole register to match projects by PAP project ID
+([repoint-project-tracker.md](https://github.com/iat-dml/iat-mis/blob/main/docs/runbooks/repoint-project-tracker.md),
+step 4). Keep its pagination on, with a threshold of 5000.
+
 ## Getting started
 
 **Read the setup guide first:** [IAT-project-tracker-setup-guide.qmd](IAT-project-tracker-setup-guide.qmd).
